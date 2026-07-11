@@ -12,6 +12,25 @@ let isPlaying = false;
 let playTimeout = null;
 let selectedPaletteColor = 'U'; // Default is White
 
+const CORNER_FACELETS = [
+  [8, 9, 20], [6, 18, 38], [0, 36, 47], [2, 45, 11],
+  [29, 26, 15], [27, 44, 24], [33, 53, 42], [35, 17, 51]
+];
+const CORNER_COLORS = [
+  ['U', 'R', 'F'], ['U', 'F', 'L'], ['U', 'L', 'B'], ['U', 'B', 'R'],
+  ['D', 'F', 'R'], ['D', 'L', 'F'], ['D', 'B', 'L'], ['D', 'R', 'B']
+];
+const EDGE_FACELETS = [
+  [5, 10], [7, 19], [3, 37], [1, 46],
+  [32, 16], [28, 25], [30, 43], [34, 52],
+  [23, 12], [21, 41], [50, 39], [48, 14]
+];
+const EDGE_COLORS = [
+  ['U', 'R'], ['U', 'F'], ['U', 'L'], ['U', 'B'],
+  ['D', 'R'], ['D', 'F'], ['D', 'L'], ['D', 'B'],
+  ['F', 'R'], ['F', 'L'], ['B', 'L'], ['B', 'R']
+];
+
 // DOM Elements
 const btnCamera = document.getElementById('btn-camera');
 const btnCapture = document.getElementById('btn-capture');
@@ -19,6 +38,8 @@ const btnManualOverride = document.getElementById('btn-manual-override');
 const btnFallbackManual = document.getElementById('btn-fallback-manual');
 const btnScrambleVirtual = document.getElementById('btn-scramble-virtual');
 const btnResetScan = document.getElementById('btn-reset-scan');
+const btnThemeToggle = document.getElementById('btn-theme-toggle');
+const themeLabel = document.getElementById('theme-label');
 const cameraFallback = document.getElementById('camera-fallback');
 const appModeBadge = document.getElementById('app-mode-badge');
 const scanProgressBar = document.getElementById('scan-progress-bar');
@@ -50,6 +71,8 @@ const instructionDesc = document.getElementById('instruction-desc');
 
 // Initialize App
 window.addEventListener('DOMContentLoaded', () => {
+  initializeTheme();
+
   // Wire controls first so manual entry still works if camera or WebGL setup fails.
   setupEvents();
 
@@ -76,6 +99,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // Setup DOM Event Listeners
 function setupEvents() {
+  if (btnThemeToggle) {
+    btnThemeToggle.addEventListener('click', toggleTheme);
+  }
+
   // Webcam controls
   btnCamera.addEventListener('click', toggleCamera);
   btnCapture.addEventListener('click', captureFace);
@@ -141,6 +168,41 @@ function setupEvents() {
       renderer.animationSpeed = parseInt(val) - 100; // Keep slightly faster than loop timeout
     }
   });
+}
+
+function initializeTheme() {
+  const savedTheme = localStorage.getItem('rubik-theme');
+  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const theme = savedTheme || (prefersLight ? 'light' : 'dark');
+  applyTheme(theme);
+}
+
+function toggleTheme() {
+  const nextTheme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  applyTheme(nextTheme);
+  localStorage.setItem('rubik-theme', nextTheme);
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const isLight = theme === 'light';
+
+  if (btnThemeToggle) {
+    btnThemeToggle.setAttribute('aria-label', `Switch to ${isLight ? 'dark' : 'light'} mode`);
+  }
+
+  const themeIcon = btnThemeToggle ? btnThemeToggle.querySelector('.theme-icon') : null;
+  if (themeIcon) {
+    themeIcon.textContent = isLight ? '☾' : '☀';
+  }
+
+  if (themeLabel) {
+    themeLabel.textContent = isLight ? 'Dark' : 'Light';
+  }
+
+  if (renderer) {
+    renderer.setTheme(theme);
+  }
 }
 
 // Camera control implementation
@@ -392,6 +454,15 @@ function solveManualState() {
     return;
   }
 
+  const physicalValidation = validatePhysicalCubeState(editedStateString);
+  if (!physicalValidation.valid) {
+    setManualSolveBusy(false);
+    setManualModalStatus(`${physicalValidation.reason} Check sticker positions and centers.`, 'error');
+    solverStatusDot.className = 'solver-status-dot';
+    solverStatusText.textContent = 'Invalid cube arrangement!';
+    return;
+  }
+
   // Update 3D Cube view to match the verified edits
   cubeStateString = editedStateString;
   if (renderer) {
@@ -399,6 +470,85 @@ function solveManualState() {
   }
 
   solveCurrentCubeState({ closeModalAfterSolve: true, showManualStatus: true });
+}
+
+function validatePhysicalCubeState(stateString) {
+  const cp = [];
+  const co = [];
+  const ep = [];
+  const eo = [];
+
+  for (let i = 0; i < CORNER_FACELETS.length; i++) {
+    const colors = CORNER_FACELETS[i].map(index => stateString[index]);
+    const orientation = colors.findIndex(color => color === 'U' || color === 'D');
+    if (orientation === -1) {
+      return { valid: false, reason: 'A corner piece has no white or yellow sticker.' };
+    }
+
+    const color1 = colors[(orientation + 1) % 3];
+    const color2 = colors[(orientation + 2) % 3];
+    const pieceIndex = CORNER_COLORS.findIndex(piece => piece[1] === color1 && piece[2] === color2);
+    if (pieceIndex === -1) {
+      return { valid: false, reason: 'A corner piece has an impossible color combination.' };
+    }
+
+    cp[i] = pieceIndex;
+    co[i] = orientation % 3;
+  }
+
+  for (let i = 0; i < EDGE_FACELETS.length; i++) {
+    const color1 = stateString[EDGE_FACELETS[i][0]];
+    const color2 = stateString[EDGE_FACELETS[i][1]];
+    const pieceIndex = EDGE_COLORS.findIndex(piece => (
+      (piece[0] === color1 && piece[1] === color2) ||
+      (piece[0] === color2 && piece[1] === color1)
+    ));
+
+    if (pieceIndex === -1) {
+      return { valid: false, reason: 'An edge piece has an impossible color combination.' };
+    }
+
+    ep[i] = pieceIndex;
+    eo[i] = EDGE_COLORS[pieceIndex][0] === color1 ? 0 : 1;
+  }
+
+  if (hasDuplicates(cp)) {
+    return { valid: false, reason: 'A corner piece is duplicated or missing.' };
+  }
+
+  if (hasDuplicates(ep)) {
+    return { valid: false, reason: 'An edge piece is duplicated or missing.' };
+  }
+
+  if (co.reduce((sum, orientation) => sum + orientation, 0) % 3 !== 0) {
+    return { valid: false, reason: 'A corner appears twisted.' };
+  }
+
+  if (eo.reduce((sum, orientation) => sum + orientation, 0) % 2 !== 0) {
+    return { valid: false, reason: 'An edge appears flipped.' };
+  }
+
+  if (getPermutationParity(cp) !== getPermutationParity(ep)) {
+    return { valid: false, reason: 'Two pieces appear swapped.' };
+  }
+
+  return { valid: true };
+}
+
+function hasDuplicates(values) {
+  return new Set(values).size !== values.length;
+}
+
+function getPermutationParity(permutation) {
+  let inversions = 0;
+  for (let i = 0; i < permutation.length; i++) {
+    for (let j = i + 1; j < permutation.length; j++) {
+      if (permutation[i] > permutation[j]) {
+        inversions++;
+      }
+    }
+  }
+  return inversions % 2;
 }
 
 async function scrambleVirtualCube() {
@@ -449,14 +599,20 @@ async function solveCurrentCubeState({ closeModalAfterSolve = false, showManualS
   try {
     const moves = await solveCube(cubeStateString);
 
-    if (moves === null) {
+    if (moves && moves.status === 'invalid') {
       solverStatusDot.className = 'solver-status-dot';
       solverStatusText.textContent = 'Invalid cube arrangement!';
       if (showManualStatus) {
         setManualSolveBusy(false);
-        setManualModalStatus('This arrangement is impossible. Check sticker positions and centers.', 'error');
+        setManualModalStatus(`${moves.reason} Check sticker positions and centers.`, 'error');
       }
-      alert('Impossible Cube Configuration!\nThe color count is correct, but this cube arrangement cannot be physically solved (e.g. twisted corner, flipped edge, or wrong center alignment).\n\nPlease verify that your 2D grid centers match the physical cube faces and check your stickers again.');
+    } else if (moves === null) {
+      solverStatusDot.className = 'solver-status-dot';
+      solverStatusText.textContent = 'Invalid cube arrangement!';
+      if (showManualStatus) {
+        setManualSolveBusy(false);
+        setManualModalStatus('Could not solve this arrangement. Check sticker positions and centers.', 'error');
+      }
     } else if (moves.length === 0) {
       solverStatusDot.className = 'solver-status-dot ready';
       solverStatusText.textContent = 'Cube is already solved!';
@@ -617,7 +773,6 @@ function highlightActiveStep(index) {
     const activeCard = document.getElementById(`step-card-${index}`);
     if (activeCard) {
       activeCard.classList.add('active');
-      activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }
 }

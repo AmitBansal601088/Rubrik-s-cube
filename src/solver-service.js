@@ -1,6 +1,9 @@
 let solverWorker = null;
 let nextRequestId = 1;
 const pendingRequests = new Map();
+const DEFAULT_TIMEOUT_MS = 15000;
+const INIT_TIMEOUT_MS = 20000;
+const SOLVE_TIMEOUT_MS = 12000;
 
 function getSolverWorker() {
   if (solverWorker) return solverWorker;
@@ -12,6 +15,7 @@ function getSolverWorker() {
     const pending = pendingRequests.get(id);
     if (!pending) return;
 
+    clearTimeout(pending.timeoutId);
     pendingRequests.delete(id);
     if (ok) {
       pending.resolve(result);
@@ -22,7 +26,10 @@ function getSolverWorker() {
 
   solverWorker.addEventListener('error', (event) => {
     const error = new Error(event.message || 'Solver worker crashed');
-    pendingRequests.forEach(({ reject }) => reject(error));
+    pendingRequests.forEach(({ reject, timeoutId }) => {
+      clearTimeout(timeoutId);
+      reject(error);
+    });
     pendingRequests.clear();
     solverWorker = null;
   });
@@ -30,12 +37,30 @@ function getSolverWorker() {
   return solverWorker;
 }
 
-function postSolverTask(type, payload = {}) {
+function resetSolverWorker(reason) {
+  if (solverWorker) {
+    solverWorker.terminate();
+    solverWorker = null;
+  }
+
+  pendingRequests.forEach(({ reject, timeoutId }) => {
+    clearTimeout(timeoutId);
+    reject(new Error(reason));
+  });
+  pendingRequests.clear();
+}
+
+function postSolverTask(type, payload = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const worker = getSolverWorker();
   const id = nextRequestId++;
 
   return new Promise((resolve, reject) => {
-    pendingRequests.set(id, { resolve, reject });
+    const timeoutId = setTimeout(() => {
+      if (!pendingRequests.has(id)) return;
+      resetSolverWorker(`Solver timed out while running ${type}`);
+    }, timeoutMs);
+
+    pendingRequests.set(id, { resolve, reject, timeoutId });
     worker.postMessage({ id, type, payload });
   });
 }
@@ -43,7 +68,7 @@ function postSolverTask(type, payload = {}) {
 // Initialize the solver in a worker so the browser UI stays responsive.
 export async function initializeSolver() {
   try {
-    await postSolverTask('init');
+    await postSolverTask('init', {}, INIT_TIMEOUT_MS);
     console.log('[Solver] Worker solver initialized successfully!');
   } catch (error) {
     console.error('[Solver] Failed to initialize worker solver:', error);
@@ -54,11 +79,11 @@ export async function initializeSolver() {
  * Solves a Rubik's cube state represented as a 54-character string of faces:
  * URRR... (U, R, F, D, L, B)
  * @param {string} faceletsString 54-char string
- * @returns {Promise<string[] | null>} List of moves (e.g. ['R', 'U2', "F'"]) or null if invalid/failed
+ * @returns {Promise<string[] | { status: 'invalid', reason: string } | null>} Moves, invalid reason, or null if failed
  */
 export async function solveCube(faceletsString) {
   try {
-    return await postSolverTask('solve', { faceletsString });
+    return await postSolverTask('solve', { faceletsString }, SOLVE_TIMEOUT_MS);
   } catch (error) {
     console.error('[Solver] Error solving cube state:', error);
     return null;
@@ -66,7 +91,7 @@ export async function solveCube(faceletsString) {
 }
 
 export async function createRandomCubeState() {
-  return postSolverTask('randomState');
+  return postSolverTask('randomState', {}, DEFAULT_TIMEOUT_MS);
 }
 
 /**

@@ -184,6 +184,41 @@ h1 span {
   display: block;
 }
 
+.camera-fallback-ui {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 20, 0.95);
+  color: var(--text-main);
+  font-weight: 600;
+  padding: 1.5rem;
+  z-index: 5;
+  border-radius: 12px;
+}
+
+.fallback-copy {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 5px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.fallback-action {
+  width: auto;
+  min-width: 150px;
+  margin: 1rem 0 0;
+  padding: 0.65rem 1rem;
+  position: relative;
+  z-index: 6;
+}
+
 .scan-progress {
   display: flex;
   gap: 6px;
@@ -493,7 +528,23 @@ h1 span {
   padding: 1.5rem 2rem;
   border-top: 1px solid var(--border-color);
   display: flex;
+  align-items: center;
   gap: 1rem;
+}
+
+.modal-status {
+  flex: 1;
+  min-height: 1.2rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.modal-status.error {
+  color: #ff5252;
+}
+
+.modal-status.success {
+  color: #4caf50;
 }
 
 /* 2D Rubik Net Layout */

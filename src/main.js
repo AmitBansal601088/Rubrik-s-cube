@@ -1,6 +1,6 @@
 import { CubeRenderer, COLOR_CHAR_MAP } from './renderer.js';
 import { CubeScanner } from './scanner.js';
-import { initializeSolver, solveCube, getMoveDescription } from './solver-service.js';
+import { initializeSolver, solveCube, getMoveDescription, createRandomCubeState } from './solver-service.js';
 
 // Application State
 let renderer = null;
@@ -16,7 +16,10 @@ let selectedPaletteColor = 'U'; // Default is White
 const btnCamera = document.getElementById('btn-camera');
 const btnCapture = document.getElementById('btn-capture');
 const btnManualOverride = document.getElementById('btn-manual-override');
+const btnFallbackManual = document.getElementById('btn-fallback-manual');
+const btnScrambleVirtual = document.getElementById('btn-scramble-virtual');
 const btnResetScan = document.getElementById('btn-reset-scan');
+const cameraFallback = document.getElementById('camera-fallback');
 const appModeBadge = document.getElementById('app-mode-badge');
 const scanProgressBar = document.getElementById('scan-progress-bar');
 const solverStatusDot = document.getElementById('solver-status-dot');
@@ -38,6 +41,7 @@ const manualModal = document.getElementById('manual-modal');
 const btnCloseModal = document.getElementById('btn-close-modal');
 const btnModalCancel = document.getElementById('btn-modal-cancel');
 const btnModalSolve = document.getElementById('btn-modal-solve');
+const manualModalStatus = document.getElementById('manual-modal-status');
 const colorPalette = document.getElementById('color-palette');
 const cubeNet = document.getElementById('cube-net');
 const instructionOverlay = document.getElementById('cube-instructions-overlay');
@@ -46,19 +50,28 @@ const instructionDesc = document.getElementById('instruction-desc');
 
 // Initialize App
 window.addEventListener('DOMContentLoaded', () => {
-  // 1. Initialize 3D Renderer
-  renderer = new CubeRenderer('renderer-container');
-  renderer.updateState(cubeStateString);
-  renderer.onAnimationComplete = handleAnimationComplete;
+  // Wire controls first so manual entry still works if camera or WebGL setup fails.
+  setupEvents();
 
-  // 2. Initialize Solver in background
+  try {
+    renderer = new CubeRenderer('renderer-container');
+    renderer.updateState(cubeStateString);
+    renderer.onAnimationComplete = handleAnimationComplete;
+  } catch (error) {
+    console.error('[App] Failed to initialize 3D renderer:', error);
+    solverStatusText.textContent = '3D view unavailable. Manual entry still works.';
+  }
+
   initializeSolver();
 
-  // 3. Initialize Webcam Scanner
-  scanner = new CubeScanner('webcam-video', 'scanner-canvas');
-
-  // 4. Setup Event Handlers
-  setupEvents();
+  try {
+    scanner = new CubeScanner('webcam-video', 'scanner-canvas');
+    scanner.onAutoCapture = handleAutoCapture;
+    checkCameraAvailability();
+  } catch (error) {
+    console.error('[App] Failed to initialize scanner:', error);
+    showNoCameraFallback('Camera scanner is unavailable. Use manual entry to add the cube colors.');
+  }
 });
 
 // Setup DOM Event Listeners
@@ -67,6 +80,12 @@ function setupEvents() {
   btnCamera.addEventListener('click', toggleCamera);
   btnCapture.addEventListener('click', captureFace);
   btnResetScan.addEventListener('click', restartScan);
+  if (btnScrambleVirtual) {
+    btnScrambleVirtual.addEventListener('click', scrambleVirtualCube);
+  }
+  if (btnFallbackManual) {
+    btnFallbackManual.addEventListener('click', () => openManualModal(cubeStateString));
+  }
 
   // Manual editor modal controls
   btnManualOverride.addEventListener('click', () => openManualModal(cubeStateString));
@@ -126,6 +145,12 @@ function setupEvents() {
 
 // Camera control implementation
 async function toggleCamera() {
+  if (!scanner) {
+    showNoCameraFallback('Camera scanner is unavailable. Use manual entry to add the cube colors.');
+    openManualModal(cubeStateString);
+    return;
+  }
+
   if (scanner.isActive) {
     scanner.stop();
     btnCamera.innerHTML = `
@@ -135,7 +160,14 @@ async function toggleCamera() {
     btnCapture.style.display = 'none';
     btnCapture.disabled = true;
     btnResetScan.style.display = 'none';
+    showCameraFallback();
   } else {
+    if (!scanner.isCameraSupported()) {
+      showNoCameraFallback();
+      openManualModal(cubeStateString);
+      return;
+    }
+
     // Reset scanner state
     btnCamera.innerHTML = `
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg>
@@ -144,15 +176,69 @@ async function toggleCamera() {
     btnCapture.style.display = 'flex';
     btnCapture.disabled = false;
     btnResetScan.style.display = 'flex';
+    hideCameraFallback();
 
     // Start scanner
     const success = await scanner.start();
     if (!success) {
-      alert('Could not access camera. Please check permissions or select "Manual Grid Editor".');
-      toggleCamera();
+      resetCameraControls();
+      showNoCameraFallback();
+      openManualModal(cubeStateString);
     } else {
       updateScanProgressUI();
     }
+  }
+}
+
+function resetCameraControls() {
+  btnCamera.innerHTML = `
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path></svg>
+    Start Camera
+  `;
+  btnCapture.style.display = 'none';
+  btnCapture.disabled = true;
+  btnResetScan.style.display = 'none';
+  showCameraFallback();
+}
+
+async function checkCameraAvailability() {
+  if (!scanner || !scanner.isCameraSupported()) {
+    showNoCameraFallback('Manual entry is available on devices without a webcam.');
+    return;
+  }
+
+  const hasCamera = await scanner.hasVideoInput();
+  if (!hasCamera) {
+    showNoCameraFallback('No camera device was found. Use manual entry to add the cube colors.');
+  }
+}
+
+function showNoCameraFallback(message = 'Camera access is unavailable. Use manual entry to add the cube colors.') {
+  btnCamera.disabled = true;
+  btnCamera.innerHTML = `
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+    Camera Unavailable
+  `;
+  btnCapture.style.display = 'none';
+  btnCapture.disabled = true;
+  btnResetScan.style.display = 'none';
+  showCameraFallback();
+
+  const fallbackCopy = cameraFallback ? cameraFallback.querySelector('.fallback-copy') : null;
+  if (fallbackCopy) {
+    fallbackCopy.textContent = message;
+  }
+}
+
+function showCameraFallback() {
+  if (cameraFallback) {
+    cameraFallback.style.display = 'flex';
+  }
+}
+
+function hideCameraFallback() {
+  if (cameraFallback) {
+    cameraFallback.style.display = 'none';
   }
 }
 
@@ -172,6 +258,11 @@ function captureFace() {
     // Pop open manual modal so user can verify colors before solving
     openManualModal(cubeStateString);
   }
+}
+
+function handleAutoCapture() {
+  if (!scanner || !scanner.isActive) return;
+  captureFace();
 }
 
 // Restart scanning sequence
@@ -199,7 +290,11 @@ function updateScanProgressUI() {
 
 // 2D Manual Editor Modal
 function openManualModal(stateString) {
+  if (!manualModal) return;
+
   manualModal.classList.add('active');
+  setManualModalStatus('');
+  setManualSolveBusy(false);
   pausePlayback();
 
   // Load colors into 2D net from the facelets string
@@ -219,7 +314,7 @@ function openManualModal(stateString) {
 
     // Map face and index to facelet string index
     const faceletIndex = getFaceletIndex(face, idxOnFace);
-    const colorChar = stateString[faceletIndex];
+    const colorChar = stateString[faceletIndex] || face;
 
     tile.className = 'net-tile';
     tile.classList.add(classMap[colorChar]);
@@ -228,7 +323,22 @@ function openManualModal(stateString) {
 }
 
 function closeManualModal() {
-  manualModal.classList.remove('active');
+  if (manualModal) {
+    manualModal.classList.remove('active');
+  }
+  setManualSolveBusy(false);
+}
+
+function setManualModalStatus(message, type = '') {
+  if (!manualModalStatus) return;
+  manualModalStatus.textContent = message;
+  manualModalStatus.className = type ? `modal-status ${type}` : 'modal-status';
+}
+
+function setManualSolveBusy(isBusy) {
+  if (!btnModalSolve) return;
+  btnModalSolve.disabled = isBusy;
+  btnModalSolve.textContent = isBusy ? 'Solving...' : 'Save & Solve';
 }
 
 // Translate face + facelet index to global 54-char string index
@@ -246,6 +356,9 @@ function getFaceletIndex(face, idxOnFace) {
 
 // Read colors from 2D Net and try to solve
 function solveManualState() {
+  setManualModalStatus('Checking cube colors...');
+  setManualSolveBusy(true);
+
   const tiles = cubeNet.querySelectorAll('.net-tile');
   const stateChars = new Array(54);
 
@@ -273,32 +386,90 @@ function solveManualState() {
       return `${names[colorName]} has ${count} (expected 9)`;
     }).join(', ');
     
+    setManualSolveBusy(false);
+    setManualModalStatus(`Invalid color counts: ${issues}`, 'error');
     alert(`Invalid Cube State!\nEach of the 6 colors must have exactly 9 stickers.\n\nIssues: ${issues}`);
     return;
   }
 
   // Update 3D Cube view to match the verified edits
   cubeStateString = editedStateString;
-  renderer.updateState(cubeStateString);
+  if (renderer) {
+    renderer.updateState(cubeStateString);
+  }
 
-  // Call solver service
+  solveCurrentCubeState({ closeModalAfterSolve: true, showManualStatus: true });
+}
+
+async function scrambleVirtualCube() {
+  pausePlayback();
+  closeManualModal();
+
+  if (scanner && scanner.isActive) {
+    scanner.stop();
+    resetCameraControls();
+  }
+
+  btnScrambleVirtual.disabled = true;
+  solverStatusDot.className = 'solver-status-dot solving';
+  solverStatusText.textContent = 'Creating scramble...';
+
+  try {
+    cubeStateString = await createRandomCubeState();
+    if (renderer) {
+      renderer.updateState(cubeStateString);
+    }
+    currentStepIndex = -1;
+    solutionMoves = [];
+    updatePlaybackUI();
+
+    appModeBadge.textContent = 'Scramble Mode';
+    appModeBadge.style.background = 'rgba(0, 229, 255, 0.1)';
+    appModeBadge.style.borderColor = 'rgba(0, 229, 255, 0.3)';
+    appModeBadge.style.color = 'var(--accent-cyan)';
+
+    solveCurrentCubeState();
+  } catch (error) {
+    console.error('[Solver] Failed to create scramble:', error);
+    solverStatusDot.className = 'solver-status-dot';
+    solverStatusText.textContent = 'Could not create scramble.';
+  } finally {
+    btnScrambleVirtual.disabled = false;
+  }
+}
+
+async function solveCurrentCubeState({ closeModalAfterSolve = false, showManualStatus = false } = {}) {
   solverStatusDot.className = 'solver-status-dot solving';
   solverStatusText.textContent = 'Calculating solution...';
+  if (showManualStatus) {
+    setManualModalStatus('Calculating solution...');
+    setManualSolveBusy(true);
+  }
 
-  // Run solver (runs on main thread but is very fast for cubejs, under 100ms once initialized)
-  setTimeout(() => {
-    const moves = solveCube(cubeStateString);
+  try {
+    const moves = await solveCube(cubeStateString);
 
     if (moves === null) {
       solverStatusDot.className = 'solver-status-dot';
       solverStatusText.textContent = 'Invalid cube arrangement!';
+      if (showManualStatus) {
+        setManualSolveBusy(false);
+        setManualModalStatus('This arrangement is impossible. Check sticker positions and centers.', 'error');
+      }
       alert('Impossible Cube Configuration!\nThe color count is correct, but this cube arrangement cannot be physically solved (e.g. twisted corner, flipped edge, or wrong center alignment).\n\nPlease verify that your 2D grid centers match the physical cube faces and check your stickers again.');
     } else if (moves.length === 0) {
       solverStatusDot.className = 'solver-status-dot ready';
       solverStatusText.textContent = 'Cube is already solved!';
       solutionMoves = [];
+      currentStepIndex = -1;
+      clearStepsListUI();
       updatePlaybackUI();
-      closeManualModal();
+      if (showManualStatus) {
+        setManualModalStatus('Cube is already solved.', 'success');
+      }
+      if (closeModalAfterSolve) {
+        closeManualModal();
+      }
     } else {
       // Solver succeeded!
       solverStatusDot.className = 'solver-status-dot ready';
@@ -314,9 +485,22 @@ function solveManualState() {
 
       buildStepsListUI();
       updatePlaybackUI();
-      closeManualModal();
+      if (showManualStatus) {
+        setManualModalStatus(`Solved in ${moves.length} moves.`, 'success');
+      }
+      if (closeModalAfterSolve) {
+        closeManualModal();
+      }
     }
-  }, 100);
+  } catch (error) {
+    console.error('[Solver] Unexpected solve failure:', error);
+    solverStatusDot.className = 'solver-status-dot';
+    solverStatusText.textContent = 'Solver failed.';
+    if (showManualStatus) {
+      setManualSolveBusy(false);
+      setManualModalStatus('Solver failed. Please try again.', 'error');
+    }
+  }
 }
 
 // Build the step cards scroll list in the right panel
@@ -349,6 +533,16 @@ function buildStepsListUI() {
 
     stepsList.appendChild(card);
   });
+}
+
+function clearStepsListUI(message = 'Cube is already solved. No moves are needed.') {
+  stepsList.innerHTML = '';
+  solverEmptyState.style.display = 'flex';
+  const text = solverEmptyState.querySelector('p');
+  if (text) {
+    text.textContent = message;
+  }
+  stepsList.appendChild(solverEmptyState);
 }
 
 function updatePlaybackUI() {

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Rubik's Cube Solver & Scanner</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="header-container">
+        <h1>3D Rubik's Cube <span>Solver</span></h1>
+        <div class="badge" id="app-mode-badge">Scan Mode</div>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <!-- LEFT COLUMN: SCANNER HUD -->
+      <section class="panel left-column">
+        <div class="panel-header">
+          <h2 class="panel-title">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+            Camera Scanner
+          </h2>
+        </div>
+        <div class="panel-body">
+          <div class="scan-progress" id="scan-progress-bar">
+            <!-- 6 dots for 6 faces -->
+            <div class="scan-step-dot active" data-step="0" title="Front Face"></div>
+            <div class="scan-step-dot" data-step="1" title="Right Face"></div>
+            <div class="scan-step-dot" data-step="2" title="Back Face"></div>
+            <div class="scan-step-dot" data-step="3" title="Left Face"></div>
+            <div class="scan-step-dot" data-step="4" title="Up Face"></div>
+            <div class="scan-step-dot" data-step="5" title="Down Face"></div>
+          </div>
+
+          <div class="camera-container">
+            <video id="webcam-video" autoplay muted playsinline></video>
+            <canvas id="scanner-canvas"></canvas>
+          </div>
+
+          <button id="btn-camera" class="btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path></svg>
+            Start Camera
+          </button>
+          
+          <button id="btn-capture" class="btn" disabled style="display: none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
+            Capture Face
+          </button>
+
+          <button id="btn-manual-override" class="btn btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+            Manual Grid Editor
+          </button>
+          
+          <button id="btn-reset-scan" class="btn btn-danger" style="display: none; margin-top: auto;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+            Restart Scan
+          </button>
+        </div>
+      </section>
+
+      <!-- CENTER COLUMN: 3D VIEWPORT -->
+      <section class="center-column">
+        <div id="renderer-container">
+          <!-- Three.js Canvas goes here -->
+          <div class="cube-instructions-overlay" id="cube-instructions-overlay" style="opacity: 0;">
+            <h3 id="instruction-title">Solve Step</h3>
+            <p id="instruction-desc">Rotate the face</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: SOLVER WALKTHROUGH -->
+      <section class="panel right-column">
+        <div class="panel-header">
+          <h2 class="panel-title">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            Solution Steps
+          </h2>
+        </div>
+        <div class="panel-body">
+          <div class="solver-status">
+            <div class="solver-status-dot" id="solver-status-dot"></div>
+            <span id="solver-status-text">Awaiting cube scan...</span>
+          </div>
+
+          <div class="steps-list" id="steps-list">
+            <div class="empty-state" id="solver-empty-state">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line><line x1="15" y1="3" x2="15" y2="21"></line><line x1="3" y1="9" x2="21" y2="9"></line><line x1="3" y1="15" x2="21" y2="15"></line></svg>
+              <p>Scan all 6 faces of your Rubik's cube or use the Manual Grid Editor to generate a solution.</p>
+            </div>
+          </div>
+
+          <div class="playback-controls" id="playback-controls" style="display: none;">
+            <button id="btn-prev" class="btn btn-secondary" title="Previous Step">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
+            </button>
+            <button id="btn-play" class="btn" title="Auto Play">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="play-icon"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            </button>
+            <button id="btn-next" class="btn btn-secondary" title="Next Step">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+            </button>
+          </div>
+          
+          <div class="speed-control" id="speed-control" style="display: none;">
+            <label for="playback-speed">
+              <span>Auto-Play Speed</span>
+              <span id="speed-value">1.5s</span>
+            </label>
+            <input type="range" id="playback-speed" min="500" max="3000" step="100" value="1500" />
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 2D CUBE GRID EDITOR MODAL -->
+    <div class="modal-overlay" id="manual-modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Manual Grid Editor</h2>
+          <button id="btn-close-modal" class="btn btn-secondary" style="width: auto; margin-bottom: 0; padding: 0.5rem 0.8rem;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="palette-label" style="text-align: center; margin-bottom: 1.5rem;">
+            Select a color from the palette, then click on the grid squares to set the colors. Make sure the centers match your cube!
+          </p>
+
+          <!-- Palette Selection -->
+          <div class="palette-container" id="color-palette">
+            <button class="palette-btn palette-btn.btn-W active" data-color="U" title="White"></button>
+            <button class="palette-btn palette-btn.btn-O" data-color="L" title="Orange"></button>
+            <button class="palette-btn palette-btn.btn-G" data-color="F" title="Green"></button>
+            <button class="palette-btn palette-btn.btn-R" data-color="R" title="Red"></button>
+            <button class="palette-btn palette-btn.btn-B" data-color="B" title="Blue"></button>
+            <button class="palette-btn palette-btn.btn-Y" data-color="D" title="Yellow"></button>
+          </div>
+
+          <!-- 2D Net representation of 3x3x3 cube -->
+          <div class="cube-net-container" id="cube-net">
+            <!-- UP FACE (U) -->
+            <div class="net-face net-face-U" data-face="U">
+              <div class="net-tile tile-u" data-idx="0"></div>
+              <div class="net-tile tile-u" data-idx="1"></div>
+              <div class="net-tile tile-u" data-idx="2"></div>
+              <div class="net-tile tile-u" data-idx="3"></div>
+              <div class="net-tile tile-u" data-idx="4" style="pointer-events: none;"></div> <!-- center -->
+              <div class="net-tile tile-u" data-idx="5"></div>
+              <div class="net-tile tile-u" data-idx="6"></div>
+              <div class="net-tile tile-u" data-idx="7"></div>
+              <div class="net-tile tile-u" data-idx="8"></div>
+            </div>
+
+            <!-- LEFT FACE (L) -->
+            <div class="net-face net-face-L" data-face="L">
+              <div class="net-tile tile-l" data-idx="0"></div>
+              <div class="net-tile tile-l" data-idx="1"></div>
+              <div class="net-tile tile-l" data-idx="2"></div>
+              <div class="net-tile tile-l" data-idx="3"></div>
+              <div class="net-tile tile-l" data-idx="4" style="pointer-events: none;"></div>
+              <div class="net-tile tile-l" data-idx="5"></div>
+              <div class="net-tile tile-l" data-idx="6"></div>
+              <div class="net-tile tile-l" data-idx="7"></div>
+              <div class="net-tile tile-l" data-idx="8"></div>
+            </div>
+
+            <!-- FRONT FACE (F) -->
+            <div class="net-face net-face-F" data-face="F">
+              <div class="net-tile tile-f" data-idx="0"></div>
+              <div class="net-tile tile-f" data-idx="1"></div>
+              <div class="net-tile tile-f" data-idx="2"></div>
+              <div class="net-tile tile-f" data-idx="3"></div>
+              <div class="net-tile tile-f" data-idx="4" style="pointer-events: none;"></div>
+              <div class="net-tile tile-f" data-idx="5"></div>
+              <div class="net-tile tile-f" data-idx="6"></div>
+              <div class="net-tile tile-f" data-idx="7"></div>
+              <div class="net-tile tile-f" data-idx="8"></div>
+            </div>
+
+            <!-- RIGHT FACE (R) -->
+            <div class="net-face net-face-R" data-face="R">
+              <div class="net-tile tile-r" data-idx="0"></div>
+              <div class="net-tile tile-r" data-idx="1"></div>
+              <div class="net-tile tile-r" data-idx="2"></div>
+              <div class="net-tile tile-r" data-idx="3"></div>
+              <div class="net-tile tile-r" data-idx="4" style="pointer-events: none;"></div>
+              <div class="net-tile tile-r" data-idx="5"></div>
+              <div class="net-tile tile-r" data-idx="6"></div>
+              <div class="net-tile tile-r" data-idx="7"></div>
+              <div class="net-tile tile-r" data-idx="8"></div>
+            </div>
+
+            <!-- BACK FACE (B) -->
+            <div class="net-face net-face-B" data-face="B">
+              <div class="net-tile tile-b" data-idx="0"></div>
+              <div class="net-tile tile-b" data-idx="1"></div>
+              <div class="net-tile tile-b" data-idx="2"></div>
+              <div class="net-tile tile-b" data-idx="3"></div>
+              <div class="net-tile tile-b" data-idx="4" style="pointer-events: none;"></div>
+              <div class="net-tile tile-b" data-idx="5"></div>
+              <div class="net-tile tile-b" data-idx="6"></div>
+              <div class="net-tile tile-b" data-idx="7"></div>
+              <div class="net-tile tile-b" data-idx="8"></div>
+            </div>
+
+            <!-- DOWN FACE (D) -->
+            <div class="net-face net-face-D" data-face="D">
+              <div class="net-tile tile-d" data-idx="0"></div>
+              <div class="net-tile tile-d" data-idx="1"></div>
+              <div class="net-tile tile-d" data-idx="2"></div>
+              <div class="net-tile tile-d" data-idx="3"></div>
+              <div class="net-tile tile-d" data-idx="4" style="pointer-events: none;"></div>
+              <div class="net-tile tile-d" data-idx="5"></div>
+              <div class="net-tile tile-d" data-idx="6"></div>
+              <div class="net-tile tile-d" data-idx="7"></div>
+              <div class="net-tile tile-d" data-idx="8"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-modal-cancel" class="btn btn-secondary" style="margin-bottom: 0;">Cancel</button>
+          <button id="btn-modal-solve" class="btn" style="margin-bottom: 0;">Save & Solve</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

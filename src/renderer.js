@@ -75,9 +75,11 @@ export class CubeRenderer {
     this.animationQueue = [];
     this.animationSpeed = 400; // ms per turn
     this.onAnimationComplete = null;
+    this.theme = document.documentElement.dataset.theme || 'dark';
 
     this.initScene();
     this.createCube();
+    this.setTheme(this.theme);
     this.animate();
 
     window.addEventListener('resize', () => this.onWindowResize());
@@ -110,16 +112,16 @@ export class CubeRenderer {
     this.controls.enablePan = false;
 
     // Lighting
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-    this.scene.add(ambientLight);
+    this.ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    this.scene.add(this.ambientLight);
 
-    const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
-    dirLight1.position.set(10, 15, 10);
-    this.scene.add(dirLight1);
+    this.dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+    this.dirLight1.position.set(10, 15, 10);
+    this.scene.add(this.dirLight1);
 
-    const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.3);
-    dirLight2.position.set(-10, -5, -10);
-    this.scene.add(dirLight2);
+    this.dirLight2 = new THREE.DirectionalLight(0xffffff, 0.3);
+    this.dirLight2.position.set(-10, -5, -10);
+    this.scene.add(this.dirLight2);
 
     this.scene.add(this.pivot);
   }
@@ -129,7 +131,7 @@ export class CubeRenderer {
     this.scene.add(this.cubeGroup);
 
     const cubieGeometry = new THREE.BoxGeometry(0.96, 0.96, 0.96);
-    const cubieMaterial = new THREE.MeshStandardMaterial({
+    this.coreMaterial = new THREE.MeshStandardMaterial({
       color: COLOR_MAP.core,
       roughness: 0.8,
       metalness: 0.1
@@ -139,7 +141,7 @@ export class CubeRenderer {
     for (let x = -1; x <= 1; x++) {
       for (let y = -1; y <= 1; y++) {
         for (let z = -1; z <= 1; z++) {
-          const cubie = new THREE.Mesh(cubieGeometry, cubieMaterial);
+          const cubie = new THREE.Mesh(cubieGeometry, this.coreMaterial);
           cubie.position.set(x, y, z);
           // Keep reference to initial logical positions for sticker mapping
           cubie.userData = { 
@@ -152,6 +154,34 @@ export class CubeRenderer {
           this.cubies.push(cubie);
         }
       }
+    }
+  }
+
+  setTheme(theme = 'dark') {
+    this.theme = theme;
+    const isLight = theme === 'light';
+
+    this.scene.background = new THREE.Color(isLight ? 0xe4ecdc : 0x0b0b14);
+
+    if (this.coreMaterial) {
+      this.coreMaterial.color.setHex(isLight ? 0x26342f : COLOR_MAP.core);
+      this.coreMaterial.roughness = isLight ? 0.68 : 0.8;
+      this.coreMaterial.metalness = isLight ? 0.08 : 0.1;
+      this.coreMaterial.needsUpdate = true;
+    }
+
+    if (this.ambientLight) {
+      this.ambientLight.intensity = isLight ? 0.82 : 0.6;
+    }
+
+    if (this.dirLight1) {
+      this.dirLight1.intensity = isLight ? 0.95 : 0.8;
+      this.dirLight1.position.set(8, 13, 9);
+    }
+
+    if (this.dirLight2) {
+      this.dirLight2.intensity = isLight ? 0.42 : 0.3;
+      this.dirLight2.position.set(-8, -5, -8);
     }
   }
 

@@ -11,7 +11,13 @@
     <header>
       <div class="header-container">
         <h1>3D Rubik's Cube <span>Solver</span></h1>
-        <div class="badge" id="app-mode-badge">Scan Mode</div>
+        <div class="header-actions">
+          <button id="btn-theme-toggle" class="theme-toggle" type="button" aria-label="Switch to light mode" title="Toggle light/dark mode">
+            <span class="theme-icon" aria-hidden="true">☀</span>
+            <span id="theme-label">Light</span>
+          </button>
+          <div class="badge" id="app-mode-badge">Scan Mode</div>
+        </div>
       </div>
     </header>
 
@@ -38,6 +44,17 @@
           <div class="camera-container">
             <video id="webcam-video" autoplay muted playsinline></video>
             <canvas id="scanner-canvas"></canvas>
+            <div id="camera-fallback" class="camera-fallback-ui" style="display: flex;">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1.5" style="margin-bottom: 10px;">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <line x1="1" y1="1" x2="23" y2="23" stroke="#ff5252" stroke-width="2"></line>
+              </svg>
+              <span>No active webcam feed.</span>
+              <span class="fallback-copy">Click "Start Camera" or enter the cube colors manually.</span>
+              <button id="btn-fallback-manual" class="btn btn-secondary fallback-action" type="button">
+                Manual Entry
+              </button>
+            </div>
           </div>
 
           <button id="btn-camera" class="btn">
@@ -47,12 +64,17 @@
           
           <button id="btn-capture" class="btn" disabled style="display: none;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
-            Capture Face
+            Capture Face Manually
           </button>
 
           <button id="btn-manual-override" class="btn btn-secondary">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
             Manual Grid Editor
+          </button>
+
+          <button id="btn-scramble-virtual" class="btn btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line><line x1="15" y1="3" x2="15" y2="21"></line><line x1="3" y1="9" x2="21" y2="9"></line><line x1="3" y1="15" x2="21" y2="15"></line></svg>
+            Scramble Virtual Cube
           </button>
           
           <button id="btn-reset-scan" class="btn btn-danger" style="display: none; margin-top: auto;">
@@ -133,12 +155,12 @@
 
           <!-- Palette Selection -->
           <div class="palette-container" id="color-palette">
-            <button class="palette-btn palette-btn.btn-W active" data-color="U" title="White"></button>
-            <button class="palette-btn palette-btn.btn-O" data-color="L" title="Orange"></button>
-            <button class="palette-btn palette-btn.btn-G" data-color="F" title="Green"></button>
-            <button class="palette-btn palette-btn.btn-R" data-color="R" title="Red"></button>
-            <button class="palette-btn palette-btn.btn-B" data-color="B" title="Blue"></button>
-            <button class="palette-btn palette-btn.btn-Y" data-color="D" title="Yellow"></button>
+            <button class="palette-btn btn-W active" data-color="U" title="White"></button>
+            <button class="palette-btn btn-O" data-color="L" title="Orange"></button>
+            <button class="palette-btn btn-G" data-color="F" title="Green"></button>
+            <button class="palette-btn btn-R" data-color="R" title="Red"></button>
+            <button class="palette-btn btn-B" data-color="B" title="Blue"></button>
+            <button class="palette-btn btn-Y" data-color="D" title="Yellow"></button>
           </div>
 
           <!-- 2D Net representation of 3x3x3 cube -->
@@ -223,6 +245,7 @@
           </div>
         </div>
         <div class="modal-footer">
+          <div id="manual-modal-status" class="modal-status" aria-live="polite"></div>
           <button id="btn-modal-cancel" class="btn btn-secondary" style="margin-bottom: 0;">Cancel</button>
           <button id="btn-modal-solve" class="btn" style="margin-bottom: 0;">Save & Solve</button>
         </div>

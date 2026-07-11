@@ -12,6 +12,14 @@ export class CubeScanner {
     this.gridX = 0;
     this.gridY = 0;
     this.cellSize = 0;
+    this.autoCaptureEnabled = true;
+    this.onAutoCapture = null;
+    this.lastAutoSignature = '';
+    this.stableFrameCount = 0;
+    this.autoCaptureLocked = false;
+    this.autoCaptureFrameTarget = 18;
+    this.maxColorDistanceForAutoCapture = 1400;
+    this.autoCaptureHint = '';
 
     // Ordered sequence of faces to scan
     this.scanSequence = [
@@ -57,6 +65,24 @@ export class CubeScanner {
     }
   }
 
+  isCameraSupported() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+
+  async hasVideoInput() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      return this.isCameraSupported();
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.some(device => device.kind === 'videoinput');
+    } catch (error) {
+      console.warn('[Scanner] Could not enumerate media devices:', error);
+      return this.isCameraSupported();
+    }
+  }
+
   stop() {
     this.isActive = false;
     if (this.stream) {
@@ -92,6 +118,8 @@ export class CubeScanner {
 
       // Read color values under the 9 grid centers
       const currentColors = this.sampleGridColors();
+
+      this.updateAutoCapture(currentColors);
 
       // Draw the overlay UI (Grid, labels, previews)
       this.drawScannerOverlay(currentColors);
@@ -273,7 +301,7 @@ export class CubeScanner {
     this.ctx.font = '11px sans-serif';
     this.ctx.fillStyle = '#00e5ff';
     this.ctx.fillText(
-      `Align cube faces & click "Capture Face"`,
+      this.autoCaptureHint || `Hold steady for auto capture`,
       x + s / 2,
       y + s - 8
     );
@@ -281,6 +309,10 @@ export class CubeScanner {
 
   // Pre-classification using temporary references before full calibration
   classifySingleColor(rgb) {
+    return this.getColorMatch(rgb).face;
+  }
+
+  getColorMatch(rgb) {
     let minDist = Infinity;
     let match = 'U';
     
@@ -297,7 +329,52 @@ export class CubeScanner {
         match = face;
       }
     }
-    return match;
+    return { face: match, distance: minDist };
+  }
+
+  updateAutoCapture(currentColors) {
+    if (!this.autoCaptureEnabled || this.autoCaptureLocked || !this.onAutoCapture) return;
+    if (currentColors.length !== 9) return;
+
+    const matches = currentColors.map(rgb => this.getColorMatch(rgb));
+    const currentFace = this.getCurrentFaceInfo();
+    const centerMatch = matches[4];
+    const allCellsConfident = matches.every(match => match.distance <= this.maxColorDistanceForAutoCapture);
+
+    if (centerMatch.face !== currentFace.face) {
+      this.autoCaptureHint = `Show ${currentFace.centerColor} center face`;
+      this.resetAutoCaptureStability();
+      return;
+    }
+
+    if (!allCellsConfident) {
+      this.autoCaptureHint = `Improve lighting / align all stickers`;
+      this.resetAutoCaptureStability();
+      return;
+    }
+
+    this.autoCaptureHint = `Hold steady for auto capture`;
+
+    const signature = matches.map(match => match.face).join('');
+    if (signature === this.lastAutoSignature) {
+      this.stableFrameCount++;
+    } else {
+      this.lastAutoSignature = signature;
+      this.stableFrameCount = 1;
+    }
+
+    if (this.stableFrameCount >= this.autoCaptureFrameTarget) {
+      this.autoCaptureLocked = true;
+      this.onAutoCapture({
+        face: currentFace.face,
+        signature
+      });
+    }
+  }
+
+  resetAutoCaptureStability() {
+    this.lastAutoSignature = '';
+    this.stableFrameCount = 0;
   }
 
   // Capture current face colors into storage
@@ -312,6 +389,9 @@ export class CubeScanner {
 
     // Proceed to next face
     this.currentScanIndex++;
+    this.resetAutoCaptureStability();
+    this.autoCaptureHint = '';
+    this.autoCaptureLocked = false;
     if (this.currentScanIndex >= this.scanSequence.length) {
       this.isActive = false;
       this.stop();

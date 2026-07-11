@@ -1,28 +1,77 @@
-import Cube from 'cubejs';
+let solverWorker = null;
+let nextRequestId = 1;
+const pendingRequests = new Map();
+const DEFAULT_TIMEOUT_MS = 15000;
+const INIT_TIMEOUT_MS = 20000;
+const SOLVE_TIMEOUT_MS = 12000;
 
-let solverInitialized = false;
-let isInitializing = false;
+function getSolverWorker() {
+  if (solverWorker) return solverWorker;
 
-// Initialize the solver in the background
-export async function initializeSolver() {
-  if (solverInitialized || isInitializing) return;
-  isInitializing = true;
-  console.log('[Solver] Initializing Kociemba solver tables...');
-  try {
-    // Cube.initSolver() generates pruning tables. It can take 1-3 seconds.
-    // We run it in a setTimeout to avoid freezing the initial page render.
-    await new Promise((resolve) => {
-      setTimeout(() => {
-        Cube.initSolver();
-        resolve();
-      }, 100);
+  solverWorker = new Worker(new URL('./solver-worker.js', import.meta.url), { type: 'module' });
+
+  solverWorker.addEventListener('message', (event) => {
+    const { id, ok, result, error } = event.data;
+    const pending = pendingRequests.get(id);
+    if (!pending) return;
+
+    clearTimeout(pending.timeoutId);
+    pendingRequests.delete(id);
+    if (ok) {
+      pending.resolve(result);
+    } else {
+      pending.reject(new Error(error || 'Solver worker failed'));
+    }
+  });
+
+  solverWorker.addEventListener('error', (event) => {
+    const error = new Error(event.message || 'Solver worker crashed');
+    pendingRequests.forEach(({ reject, timeoutId }) => {
+      clearTimeout(timeoutId);
+      reject(error);
     });
-    solverInitialized = true;
-    isInitializing = false;
-    console.log('[Solver] Kociemba solver tables initialized successfully!');
+    pendingRequests.clear();
+    solverWorker = null;
+  });
+
+  return solverWorker;
+}
+
+function resetSolverWorker(reason) {
+  if (solverWorker) {
+    solverWorker.terminate();
+    solverWorker = null;
+  }
+
+  pendingRequests.forEach(({ reject, timeoutId }) => {
+    clearTimeout(timeoutId);
+    reject(new Error(reason));
+  });
+  pendingRequests.clear();
+}
+
+function postSolverTask(type, payload = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const worker = getSolverWorker();
+  const id = nextRequestId++;
+
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      if (!pendingRequests.has(id)) return;
+      resetSolverWorker(`Solver timed out while running ${type}`);
+    }, timeoutMs);
+
+    pendingRequests.set(id, { resolve, reject, timeoutId });
+    worker.postMessage({ id, type, payload });
+  });
+}
+
+// Initialize the solver in a worker so the browser UI stays responsive.
+export async function initializeSolver() {
+  try {
+    await postSolverTask('init', {}, INIT_TIMEOUT_MS);
+    console.log('[Solver] Worker solver initialized successfully!');
   } catch (error) {
-    console.error('[Solver] Failed to initialize solver:', error);
-    isInitializing = false;
+    console.error('[Solver] Failed to initialize worker solver:', error);
   }
 }
 
@@ -30,31 +79,19 @@ export async function initializeSolver() {
  * Solves a Rubik's cube state represented as a 54-character string of faces:
  * URRR... (U, R, F, D, L, B)
  * @param {string} faceletsString 54-char string
- * @returns {string[] | null} List of moves (e.g. ['R', 'U2', "F'"]) or null if invalid/failed
+ * @returns {Promise<string[] | { status: 'invalid', reason: string } | null>} Moves, invalid reason, or null if failed
  */
-export function solveCube(faceletsString) {
-  if (!solverInitialized) {
-    console.warn('[Solver] Solver not initialized yet. Initializing now...');
-    Cube.initSolver();
-    solverInitialized = true;
-  }
-
+export async function solveCube(faceletsString) {
   try {
-    console.log('[Solver] Solving state:', faceletsString);
-    const cube = Cube.fromString(faceletsString);
-    const solution = cube.solve();
-    
-    if (!solution) return [];
-    
-    // Split the solution string into individual moves
-    // e.g. "D2 B' R' B L' B" -> ['D2', "B'", "R'", 'B', "L'", 'B']
-    const moves = solution.trim().split(/\s+/).filter(Boolean);
-    console.log('[Solver] Solution found in', moves.length, 'moves:', moves);
-    return moves;
+    return await postSolverTask('solve', { faceletsString }, SOLVE_TIMEOUT_MS);
   } catch (error) {
     console.error('[Solver] Error solving cube state:', error);
     return null;
   }
+}
+
+export async function createRandomCubeState() {
+  return postSolverTask('randomState', {}, DEFAULT_TIMEOUT_MS);
 }
 
 /**
